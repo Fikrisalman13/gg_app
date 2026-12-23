@@ -123,7 +123,7 @@ $rightKeys = ['meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debi
         </div>
         <style>
           .pbr1-wrap{overflow-x:auto;background:#f0f0f0;padding:8px;border:1px solid #cfcfcf}
-          .pbr1-report{border-collapse:collapse;border-spacing:0;font-size:11px;min-width:760px;background:#fff;width:100%}
+          .pbr1-report{border-collapse:collapse;border-spacing:0;font-size:11px;min-width:1100px;background:#fff;width:100%}
           .pbr1-report th,.pbr1-report td{border:1px solid #000;text-align:center;vertical-align:middle;padding:3px 6px;white-space:nowrap}
           .pbr1-report .head{background:#b7cae2;font-weight:700}
           .pbr1-report .sub{background:#f1dddd;font-weight:700}
@@ -136,20 +136,34 @@ $rightKeys = ['meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debi
           <div class="pbr1-wrap">
             <table class="table table-sm pbr1-report">
               <thead>
-                <tr><th class="head" colspan="8">METER PERBLE RANGE 1</th></tr>
-                <tr><th class="head" colspan="8"><?= htmlspecialchars($monthLabel) ?></th></tr>
+                <tr><th class="head" colspan="13">METER PERBLE RANGE 1</th></tr>
+                <tr><th class="head" colspan="13"><?= htmlspecialchars($monthLabel) ?></th></tr>
                 <tr>
-                  <th class="sub">Tanggal</th>
+                  <th class="sub" rowspan="2" style="vertical-align:middle;">Tanggal</th>
+                  <th class="sub" colspan="5" style="background:#d4e3f5;">FORM 1 - METER PERBLE RANGE 1 (KOLOM KIRI)</th>
+                  <th class="sub" colspan="7" style="background:#fce8d2;">FORM 2 - METER PERBLE RANGE 1 (KOLOM KANAN / DEBIT)</th>
+                </tr>
+                <tr>
+                  <th class="sub">Awal</th>
+                  <th class="sub">Akhir</th>
+                  <th class="sub">Total Pemakaian</th>
+                  <th class="sub">Operasional MC</th>
+                  <th class="sub">Pemakaian Rata/Jam</th>
                   <th class="sub">Awal</th>
                   <th class="sub">Akhir</th>
                   <th class="sub">Total Pemakaian</th>
                   <th class="sub">Jumlah Debit</th>
-                  <th class="sub">Operasional MC PBR1</th>
+                  <th class="sub">Operasional MC</th>
                   <th class="sub">Pemakaian Rata/Jam</th>
                   <th class="sub">KET MC Yang Jalan</th>
                 </tr>
                 <tr>
                   <th class="unit"></th>
+                  <th class="unit">m3</th>
+                  <th class="unit">m3</th>
+                  <th class="unit">m3</th>
+                  <th class="unit">jam</th>
+                  <th class="unit">m3</th>
                   <th class="unit">m3</th>
                   <th class="unit">m3</th>
                   <th class="unit">m3</th>
@@ -161,10 +175,15 @@ $rightKeys = ['meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debi
               </thead>
               <tbody>
                 <?php if (!$hasRows): ?>
-                  <tr><td colspan="8">Tidak ada data pada rentang tanggal ini.</td></tr>
+                  <tr><td colspan="13">Tidak ada data pada rentang tanggal ini.</td></tr>
                 <?php else: foreach ($rows as $r): ?>
                   <tr>
                     <td class="date"><?= htmlspecialchars($fmtDay($r['tanggal'])) ?></td>
+                    <td class="data"><?= htmlspecialchars($fmtNum($r['meter_awal_m3'])) ?></td>
+                    <td class="data"><?= htmlspecialchars($fmtNum($r['meter_akhir_m3'])) ?></td>
+                    <td class="data"><?= htmlspecialchars($fmtNum($r['total_pemakaian_m3'])) ?></td>
+                    <td class="data"><?= htmlspecialchars($fmtNum($r['operasional_mc_pbr1_jam'])) ?></td>
+                    <td class="data"><?= htmlspecialchars($fmtNum($r['pemakaian_rata_per_jam_m3'])) ?></td>
                     <td class="data"><?= htmlspecialchars($fmtNum($r['meter_awal_debit_m3'])) ?></td>
                     <td class="data"><?= htmlspecialchars($fmtNum($r['meter_akhir_debit_m3'])) ?></td>
                     <td class="data"><?= htmlspecialchars($fmtNum($r['total_pemakaian_debit_m3'])) ?></td>
@@ -176,11 +195,13 @@ $rightKeys = ['meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debi
                 <?php endforeach; ?>
                   <tr class="sum">
                     <td>TOTAL</td>
+                    <?php foreach ($leftKeys as $k): ?><td><?= htmlspecialchars($fmtNum($tot[$k])) ?></td><?php endforeach; ?>
                     <?php foreach ($rightKeys as $k): ?><td><?= htmlspecialchars($fmtNum($tot[$k])) ?></td><?php endforeach; ?>
                     <td></td>
                   </tr>
                   <tr class="sum">
                     <td>RATA-RATA</td>
+                    <?php foreach ($leftKeys as $k): ?><td><?= htmlspecialchars($fmtNum($avg[$k])) ?></td><?php endforeach; ?>
                     <?php foreach ($rightKeys as $k): ?><td><?= htmlspecialchars($fmtNum($avg[$k])) ?></td><?php endforeach; ?>
                     <td></td>
                   </tr>

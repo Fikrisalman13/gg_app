@@ -1274,7 +1274,15 @@ $(document).ready(function () {
         $('#mdl_nama_gudang').html(d.nama_gudang && d.nama_gudang !== '-' ? '<i class="fas fa-warehouse text-muted mr-1"></i>' + escapeHtml(d.nama_gudang) : '-');
 
         const isArrived = (d.no_grn && d.no_grn !== '-');
-        $('#mdl_status_datang').html(isArrived ? '<span class="badge badge-info px-2 py-1"><i class="fas fa-truck mr-1"></i>Sudah Datang</span>' : '<span class="badge badge-light border text-muted px-2 py-1"><i class="fas fa-hourglass-half mr-1"></i>Belum Datang</span>');
+        let statusDatangHtml = '';
+        if (d.is_batal || d.status_bayar === 'Batal') {
+            statusDatangHtml = '<span class="badge badge-danger px-2 py-1"><i class="fas fa-ban mr-1"></i>Batal</span>';
+        } else if (isArrived) {
+            statusDatangHtml = '<span class="badge badge-info px-2 py-1"><i class="fas fa-truck mr-1"></i>Sudah Datang</span>';
+        } else {
+            statusDatangHtml = '<span class="badge badge-light border text-muted px-2 py-1"><i class="fas fa-hourglass-half mr-1"></i>Belum Datang</span>';
+        }
+        $('#mdl_status_datang').html(statusDatangHtml);
 
         // Block 4: Pembayaran / CP & RFP
         $('#mdl_no_rfp').text(d.no_rfp || '-');

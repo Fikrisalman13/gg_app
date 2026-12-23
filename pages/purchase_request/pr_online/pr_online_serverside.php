@@ -12,6 +12,7 @@ if (session_status() === PHP_SESSION_NONE) {
 $rootPath = dirname(__DIR__, 3);
 require_once $rootPath . '/koneksi.php';
 require_once $rootPath . '/koneksi3.php';
+require_once __DIR__ . '/pr_online_sync_helper.php';
 
 header('Content-Type: application/json; charset=utf-8');
 date_default_timezone_set('Asia/Jakarta');
@@ -25,68 +26,12 @@ if (empty($_SESSION['UserName'])) {
     exit;
 }
 
+ensurePrOnlinePoSchema($conn);
+
 $currentUserName   = trim($_SESSION['UserName'] ?? '');
 $currentNamaLengkap = trim($_SESSION['NamaLengkap'] ?? $currentUserName);
 $currentGroupId    = (int)($_SESSION['GroupId'] ?? 0);
 $action            = trim($_GET['action'] ?? $_POST['action'] ?? '');
-
-/**
- * Helper function untuk sinkronisasi No PO dari ERP PostgreSQL ke SQL Server
- */
-function syncPoFromErp($conn, $conn3, $specificPphdids = []) {
-    $pphdids = $specificPphdids;
-    if (empty($pphdids)) {
-        // Ambil pphdid dari PR yang belum selesai atau belum memiliki no_po
-        $sql = "SELECT pphdid FROM dbo.pr_online_header WHERE status_pengerjaan != 'Selesai' OR no_po IS NULL OR no_po = ''";
-        $stmt = sqlsrv_query($conn, $sql);
-        if ($stmt !== false) {
-            while ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
-                $pphdids[] = (int)$r['pphdid'];
-            }
-        }
-    }
-
-    if (empty($pphdids)) {
-        return 0;
-    }
-
-    $pphdids = array_unique(array_filter($pphdids));
-    if (empty($pphdids)) {
-        return 0;
-    }
-
-    $placeholders = implode(',', array_fill(0, count($pphdids), '?'));
-    $sqlPg = "SELECT DISTINCT 
-                d.popphdid, 
-                p.ponmbr, 
-                p.podate 
-              FROM prpodt d 
-              JOIN prpohd p ON d.pohdid = p.pohdid 
-              WHERE d.popphdid IN ($placeholders) 
-                AND p.ponmbr IS NOT NULL 
-                AND TRIM(p.ponmbr) != ''";
-
-    $stmtPg = $conn3->prepare($sqlPg);
-    $stmtPg->execute(array_values($pphdids));
-    $foundPos = $stmtPg->fetchAll(PDO::FETCH_ASSOC);
-
-    $updatedCount = 0;
-    foreach ($foundPos as $po) {
-        $poPphdid = (int)$po['popphdid'];
-        $poNmbr   = trim($po['ponmbr']);
-        $poDate   = !empty($po['podate']) ? substr($po['podate'], 0, 10) : null;
-
-        $updateSql = "UPDATE dbo.pr_online_header 
-                      SET no_po = ?, po_date = ?, status_pengerjaan = 'Selesai' 
-                      WHERE pphdid = ? AND (no_po IS NULL OR no_po = '' OR status_pengerjaan != 'Selesai')";
-        $updateStmt = sqlsrv_query($conn, $updateSql, [$poNmbr, $poDate, $poPphdid]);
-        if ($updateStmt !== false && sqlsrv_rows_affected($updateStmt) > 0) {
-            $updatedCount++;
-        }
-    }
-
-    return $updatedCount;
-}
 
 try {
     // -------------------------------------------------------------------------
@@ -103,13 +48,13 @@ try {
             }
         }
 
-        // Ambil data PR dari PostgreSQL prpphd hanya dengan status 'V' (Approve)
+        // Ambil data PR dari PostgreSQL prpphd dengan status 'V' (Approve) dan 'U' (Outstanding)
         $sqlPg = "SELECT 
                     h.pphdid, 
                     h.ppnmbr, 
                     h.ppdate, 
                     h.ppdesc, 
-                    h.fgstatus, 
+                    TRIM(h.fgstatus) AS fgstatus, 
                     h.createdby,
                     h.ppprorgid,
                     o.prorgname,
@@ -117,13 +62,13 @@ try {
                   FROM prpphd h
                   LEFT JOIN prprorg o ON h.ppprorgid = o.prorgid
                   LEFT JOIN prppdt d ON h.pphdid = d.pphdid
-                  WHERE h.fgstatus = 'V'
+                  WHERE TRIM(h.fgstatus) IN ('V', 'U')
                   GROUP BY 
                     h.pphdid, 
                     h.ppnmbr, 
                     h.ppdate, 
                     h.ppdesc, 
-                    h.fgstatus, 
+                    TRIM(h.fgstatus), 
                     h.createdby,
                     h.ppprorgid,
                     o.prorgname
@@ -147,8 +92,14 @@ try {
             }
 
             $tglFormatted = !empty($row['ppdate']) ? date('d/m/Y', strtotime($row['ppdate'])) : '-';
-            $statusLabel = 'Approve';
-            $statusBadge = 'badge-success';
+            $fgStatus = strtoupper(trim((string)($row['fgstatus'] ?? '')));
+            if ($fgStatus === 'U') {
+                $statusLabel = 'Outstanding';
+                $statusBadge = 'badge-warning text-dark';
+            } else {
+                $statusLabel = 'Approve';
+                $statusBadge = 'badge-success';
+            }
 
             $itemInfoBadge = $savedCount > 0
                 ? "<span class=\"badge badge-info\">Sisa {$remainingItems} dari {$totalItems} Item</span>"
@@ -160,7 +111,7 @@ try {
                 'ppnmbr'          => $ppnmbr,
                 'ppdate'          => $tglFormatted,
                 'ppdesc'          => trim($row['ppdesc'] ?? '-'),
-                'fgstatus'        => $row['fgstatus'],
+                'fgstatus'        => $fgStatus,
                 'status_badge'    => "<span class=\"badge {$statusBadge}\">{$statusLabel}</span>",
                 'prorgname'       => trim($row['prorgname'] ?? '-'),
                 'createdby'       => trim($row['createdby'] ?? '-'),
@@ -370,7 +321,7 @@ try {
         ");
 
         $totalSavedProducts = 0;
-        $insertedPphdids = [];
+        $affectedHeaderIds = [];
 
         foreach ($itemsByPr as $ppnmbr => $dtIds) {
             $checkHdrSql = "SELECT id, pphdid FROM dbo.pr_online_header WHERE ppnmbr = ?";
@@ -386,7 +337,6 @@ try {
                 if (!$header) continue;
 
                 $pphdid = (int)$header['pphdid'];
-                $insertedPphdids[] = $pphdid;
 
                 $insertHdrSql = "INSERT INTO dbo.pr_online_header 
                     (pphdid, ppnmbr, ppdate, ppdesc, fgstatus, ppprorgid, prorgname, created_by, created_at, status_po, status_pengerjaan)
@@ -398,7 +348,7 @@ try {
                     $header['ppnmbr'],
                     !empty($header['ppdate']) ? substr($header['ppdate'], 0, 10) : null,
                     $header['ppdesc'] ?? '',
-                    $header['fgstatus'] ?? 'V',
+                    trim((string)($header['fgstatus'] ?? 'V')),
                     $header['ppprorgid'] ? (int)$header['ppprorgid'] : null,
                     $header['prorgname'] ?? '',
                     $currentUserName
@@ -457,14 +407,15 @@ try {
                 }
 
                 $totalSavedProducts++;
+                $affectedHeaderIds[$headerId] = true;
             }
         }
 
         sqlsrv_commit($conn);
 
-        // Sinkronisasi otomatis No PO dari ERP jika sudah terbentuk
-        if (!empty($insertedPphdids)) {
-            syncPoFromErp($conn, $conn3, $insertedPphdids);
+        // Sinkronisasi otomatis No PO dari ERP per item produk (ppdtid) jika sudah terbentuk
+        if (!empty($affectedHeaderIds)) {
+            syncPoFromErp($conn, $conn3, array_keys($affectedHeaderIds));
         }
 
         echo json_encode([
@@ -500,9 +451,15 @@ try {
             exit;
         }
 
-        // Cek sinkronisasi No PO ERP terbaru untuk PR ini
-        if (!empty($header['pphdid']) && (empty($header['no_po']) || $header['status_pengerjaan'] !== 'Selesai')) {
-            syncPoFromErp($conn, $conn3, [(int)$header['pphdid']]);
+        // Cek sinkronisasi No PO ERP terbaru per item produk untuk PR ini
+        $needsSyncStmt = sqlsrv_query(
+            $conn,
+            "SELECT COUNT(*) AS missing_po FROM dbo.pr_online_detail WHERE header_id = ? AND (no_po IS NULL OR LTRIM(RTRIM(no_po)) = '')",
+            [$headerId]
+        );
+        $needsSyncRow = $needsSyncStmt ? sqlsrv_fetch_array($needsSyncStmt, SQLSRV_FETCH_ASSOC) : ['missing_po' => 0];
+        if (trim($header['status_pengerjaan'] ?? '') !== 'Selesai' || (int)($needsSyncRow['missing_po'] ?? 0) > 0) {
+            syncPoFromErp($conn, $conn3, [$headerId]);
             // Refresh data header
             $stmtHdr2 = sqlsrv_query($conn, $sqlHdr, [$headerId]);
             if ($stmtHdr2 && ($hdrRefreshed = sqlsrv_fetch_array($stmtHdr2, SQLSRV_FETCH_ASSOC))) {
@@ -550,6 +507,7 @@ try {
         $sqlDt = "SELECT * FROM dbo.pr_online_detail WHERE header_id = ? ORDER BY ppdtseq ASC, id ASC";
         $stmtDt = sqlsrv_query($conn, $sqlDt, [$headerId]);
         $details = [];
+        $totalPoItems = 0;
         $no = 1;
         if ($stmtDt !== false) {
             while ($row = sqlsrv_fetch_array($stmtDt, SQLSRV_FETCH_ASSOC)) {
@@ -557,27 +515,37 @@ try {
                 $qtyFormatted = (floor($qty) == $qty) ? number_format($qty, 0, ',', '.') : number_format($qty, 2, ',', '.');
                 $price = (float)($row['ppprice'] ?? 0);
                 $totalPrice = (float)($row['pptotalprice'] ?? 0);
+                $itemNoPo = trim((string)($row['no_po'] ?? ''));
+                if ($itemNoPo !== '') {
+                    $totalPoItems++;
+                }
+                $itemPoDate = !empty($row['po_date'])
+                    ? (($row['po_date'] instanceof DateTime) ? $row['po_date']->format('d/m/Y') : date('d/m/Y', strtotime($row['po_date'])))
+                    : '-';
 
                 $details[] = [
-                    'id'          => (int)$row['id'],
-                    'no'          => $no++,
-                    'ppdtid'      => (int)$row['ppdtid'],
-                    'ppprodcode'  => trim($row['ppprodcode'] ?? '-'),
-                    'ppprodname'  => trim($row['ppprodname'] ?? '-'),
-                    'ppproddesc'  => trim($row['ppproddesc'] ?? '-'),
-                    'ppqty'       => $qtyFormatted,
-                    'uomname'     => trim($row['uomname'] ?? '-'),
-                    'ppprice'     => $price > 0 ? 'Rp ' . number_format($price, 0, ',', '.') : '-',
-                    'pptotalprice'=> $totalPrice > 0 ? 'Rp ' . number_format($totalPrice, 0, ',', '.') : '-'
+                    'id'               => (int)$row['id'],
+                    'no'               => $no++,
+                    'ppdtid'           => (int)$row['ppdtid'],
+                    'ppprodcode'       => trim($row['ppprodcode'] ?? '-'),
+                    'ppprodname'       => trim($row['ppprodname'] ?? '-'),
+                    'ppproddesc'       => trim($row['ppproddesc'] ?? '-'),
+                    'ppqty'            => $qtyFormatted,
+                    'uomname'          => trim($row['uomname'] ?? '-'),
+                    'ppprice'          => $price > 0 ? 'Rp ' . number_format($price, 0, ',', '.') : '-',
+                    'pptotalprice'     => $totalPrice > 0 ? 'Rp ' . number_format($totalPrice, 0, ',', '.') : '-',
+                    'no_po'            => $itemNoPo,
+                    'po_date_formatted'=> $itemPoDate
                 ];
             }
         }
 
         echo json_encode([
-            'status'      => 'success',
-            'header'      => $header,
-            'details'     => $details,
-            'total_items' => count($details)
+            'status'         => 'success',
+            'header'         => $header,
+            'details'        => $details,
+            'total_items'    => count($details),
+            'total_po_items' => $totalPoItems
         ]);
         exit;
     }
@@ -607,10 +575,10 @@ try {
             exit;
         }
 
-        if (trim($pr['status_pengerjaan'] ?? '') === 'Selesai' || !empty($pr['no_po'])) {
+        if (trim($pr['status_pengerjaan'] ?? '') === 'Selesai') {
             echo json_encode([
                 'status' => 'error',
-                'message' => 'PR ini sudah berstatus Selesai (sudah memiliki No PO).'
+                'message' => 'PR ini sudah berstatus Selesai (seluruh produk sudah memiliki No PO).'
             ]);
             exit;
         }
@@ -665,7 +633,7 @@ try {
             exit;
         }
 
-        if (trim($pr['status_pengerjaan'] ?? '') === 'Selesai' || !empty($pr['no_po'])) {
+        if (trim($pr['status_pengerjaan'] ?? '') === 'Selesai') {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'PR ini sudah berstatus Selesai dan tidak dapat dibatalkan penugasannya.'
@@ -701,7 +669,7 @@ try {
 
         echo json_encode([
             'status'  => 'success',
-            'message' => "Penugasan PR {$pr['ppnmbr']} berhasil dibatalkan. Status kembali 'Belum Dikerjakan'."
+            'message' => "Penugasan PR {$pr['ppnmbr']} berhasil dibatalkan. Status kembali 'Menunggu Approval Checkout'."
         ]);
         exit;
     }
@@ -710,7 +678,7 @@ try {
     // ACTION 7: Sinkronisasi Manual No PO dari ERP
     // -------------------------------------------------------------------------
     if ($action === 'sync_po_erp') {
-        $updatedCount = syncPoFromErp($conn, $conn3);
+        $updatedCount = syncPoFromErp($conn, $conn3, [], true);
         echo json_encode([
             'status'        => 'success',
             'message'       => "Sinkronisasi selesai. {$updatedCount} data PR telah diperbarui dengan No PO dari ERP.",
@@ -765,6 +733,8 @@ try {
         if ($remainingCount <= 0) {
             sqlsrv_query($conn, "DELETE FROM dbo.pr_online_header WHERE id = ?", [$headerId]);
             $headerDeleted = true;
+        } else {
+            recalculateHeaderPoStatus($conn, $headerId);
         }
 
         echo json_encode([

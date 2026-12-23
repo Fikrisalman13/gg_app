@@ -1,5 +1,5 @@
 <?php
-$host = "103.93.129.3"; // Ganti dengan IP atau domain PostgreSQL Server
+$host = "sumtex-erp.com"; // Ganti dengan IP atau domain PostgreSQL Server
 $port = "5432"; // Port default PostgreSQL
 $dbname = "ERP_Crystal_SUM";
 $username = "postgres"; // Username PostgreSQL

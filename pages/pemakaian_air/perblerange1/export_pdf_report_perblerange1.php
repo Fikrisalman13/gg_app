@@ -32,10 +32,8 @@ while ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
 sqlsrv_free_stmt($stmt);
 
 $keys = [
-    'meter_awal_m3', 'meter_akhir_m3', 'total_pemakaian_m3',
-    'meter_awal_debit_m3', 'meter_akhir_debit_m3', 'total_pemakaian_debit_m3',
-    'operasional_mc_pbr1_jam', 'pemakaian_rata_per_jam_m3',
-    'jumlah_debit_m3', 'operasional_mc_pbr1_debit_jam', 'pemakaian_rata_per_jam_debit_m3'
+    'meter_awal_m3', 'meter_akhir_m3', 'total_pemakaian_m3', 'operasional_mc_pbr1_jam', 'pemakaian_rata_per_jam_m3',
+    'meter_awal_debit_m3', 'meter_akhir_debit_m3', 'total_pemakaian_debit_m3', 'jumlah_debit_m3', 'operasional_mc_pbr1_debit_jam', 'pemakaian_rata_per_jam_debit_m3'
 ];
 $tot = array_fill_keys($keys, 0.0);
 foreach ($rows as $r) {
@@ -70,7 +68,7 @@ $pdf->SetMargins(8, 8, 8);
 $pdf->SetAutoPageBreak(true, 10);
 $pdf->AddPage();
 
-$w = [18, 22, 22, 20, 22, 22, 28, 18, 16, 20, 28, 24, 18];
+$w = [16, 21, 21, 22, 20, 20, 21, 21, 22, 22, 25, 23, 18];
 $tableWidth = array_sum($w);
 $leftX = ($pdf->GetPageWidth() - $tableWidth) / 2;
 
@@ -80,10 +78,8 @@ $pdf->SetX($leftX);
 $pdf->Cell($tableWidth, 7, 'METER PERBLE RANGE 1 - ' . $monthLabel, 1, 1, 'C', true);
 
 $headers = [
-    'Tanggal', 'Awal Meter', 'Akhir Meter', 'Total Meter',
-    'Awal Debit', 'Akhir Debit', 'Total Debit Meter',
-    'Operasional', 'Rata/Jam', 'Jumlah Debit',
-    'Operasional Debit', 'Rata Debit/Jam', 'KET MC'
+    'Tanggal', 'Awal Meter', 'Akhir Meter', 'Total Meter', 'Operasional MC', 'Rata/Jam',
+    'Awal Debit', 'Akhir Debit', 'Total Debit', 'Jumlah Debit', 'Operasional MC', 'Rata Debit/Jam', 'KET MC'
 ];
 
 $pdf->SetFont('Arial', 'B', 7);
@@ -110,11 +106,12 @@ if (empty($rows)) {
         $pdf->Cell($w[1], 5.5, $fmtNum($r['meter_awal_m3']), 1, 0, 'R', true);
         $pdf->Cell($w[2], 5.5, $fmtNum($r['meter_akhir_m3']), 1, 0, 'R', true);
         $pdf->Cell($w[3], 5.5, $fmtNum($r['total_pemakaian_m3']), 1, 0, 'R', true);
-        $pdf->Cell($w[4], 5.5, $fmtNum($r['meter_awal_debit_m3']), 1, 0, 'R', true);
-        $pdf->Cell($w[5], 5.5, $fmtNum($r['meter_akhir_debit_m3']), 1, 0, 'R', true);
-        $pdf->Cell($w[6], 5.5, $fmtNum($r['total_pemakaian_debit_m3']), 1, 0, 'R', true);
-        $pdf->Cell($w[7], 5.5, $fmtNum($r['operasional_mc_pbr1_jam']), 1, 0, 'R', true);
-        $pdf->Cell($w[8], 5.5, $fmtNum($r['pemakaian_rata_per_jam_m3']), 1, 0, 'R', true);
+        $pdf->Cell($w[4], 5.5, $fmtNum($r['operasional_mc_pbr1_jam']), 1, 0, 'R', true);
+        $pdf->Cell($w[5], 5.5, $fmtNum($r['pemakaian_rata_per_jam_m3']), 1, 0, 'R', true);
+
+        $pdf->Cell($w[6], 5.5, $fmtNum($r['meter_awal_debit_m3']), 1, 0, 'R', true);
+        $pdf->Cell($w[7], 5.5, $fmtNum($r['meter_akhir_debit_m3']), 1, 0, 'R', true);
+        $pdf->Cell($w[8], 5.5, $fmtNum($r['total_pemakaian_debit_m3']), 1, 0, 'R', true);
         $pdf->Cell($w[9], 5.5, $fmtNum($r['jumlah_debit_m3']), 1, 0, 'R', true);
         $pdf->Cell($w[10], 5.5, $fmtNum($r['operasional_mc_pbr1_debit_jam']), 1, 0, 'R', true);
         $pdf->Cell($w[11], 5.5, $fmtNum($r['pemakaian_rata_per_jam_debit_m3']), 1, 0, 'R', true);
@@ -125,32 +122,16 @@ if (empty($rows)) {
     $pdf->SetFillColor(236, 233, 214);
     $pdf->SetX($leftX);
     $pdf->Cell($w[0], 6, 'TOTAL', 1, 0, 'C', true);
-    $pdf->Cell($w[1], 6, $fmtNum($tot['meter_awal_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[2], 6, $fmtNum($tot['meter_akhir_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[3], 6, $fmtNum($tot['total_pemakaian_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[4], 6, $fmtNum($tot['meter_awal_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[5], 6, $fmtNum($tot['meter_akhir_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[6], 6, $fmtNum($tot['total_pemakaian_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[7], 6, $fmtNum($tot['operasional_mc_pbr1_jam']), 1, 0, 'R', true);
-    $pdf->Cell($w[8], 6, $fmtNum($tot['pemakaian_rata_per_jam_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[9], 6, $fmtNum($tot['jumlah_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[10], 6, $fmtNum($tot['operasional_mc_pbr1_debit_jam']), 1, 0, 'R', true);
-    $pdf->Cell($w[11], 6, $fmtNum($tot['pemakaian_rata_per_jam_debit_m3']), 1, 0, 'R', true);
+    for ($i = 0; $i < count($keys); $i++) {
+        $pdf->Cell($w[$i + 1], 6, $fmtNum($tot[$keys[$i]]), 1, 0, 'R', true);
+    }
     $pdf->Cell($w[12], 6, '', 1, 1, 'C', true);
 
     $pdf->SetX($leftX);
     $pdf->Cell($w[0], 6, 'RATA-RATA', 1, 0, 'C', true);
-    $pdf->Cell($w[1], 6, $fmtNum($avg['meter_awal_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[2], 6, $fmtNum($avg['meter_akhir_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[3], 6, $fmtNum($avg['total_pemakaian_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[4], 6, $fmtNum($avg['meter_awal_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[5], 6, $fmtNum($avg['meter_akhir_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[6], 6, $fmtNum($avg['total_pemakaian_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[7], 6, $fmtNum($avg['operasional_mc_pbr1_jam']), 1, 0, 'R', true);
-    $pdf->Cell($w[8], 6, $fmtNum($avg['pemakaian_rata_per_jam_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[9], 6, $fmtNum($avg['jumlah_debit_m3']), 1, 0, 'R', true);
-    $pdf->Cell($w[10], 6, $fmtNum($avg['operasional_mc_pbr1_debit_jam']), 1, 0, 'R', true);
-    $pdf->Cell($w[11], 6, $fmtNum($avg['pemakaian_rata_per_jam_debit_m3']), 1, 0, 'R', true);
+    for ($i = 0; $i < count($keys); $i++) {
+        $pdf->Cell($w[$i + 1], 6, $fmtNum($avg[$keys[$i]]), 1, 0, 'R', true);
+    }
     $pdf->Cell($w[12], 6, '', 1, 1, 'C', true);
 }
 

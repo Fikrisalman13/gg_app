@@ -21,6 +21,7 @@ if (session_status() === PHP_SESSION_NONE) {
 $rootPath = dirname(__DIR__, 2);
 require_once $rootPath . '/koneksi.php';   // SQL Server GG ($conn)
 require_once $rootPath . '/koneksi3.php';  // PostgreSQL ERP_Crystal_SUM ($conn3) - READ ONLY
+require_once __DIR__ . '/sa_pdf_helper.php';
 
 if (!headers_sent()) {
     header('Content-Type: application/json; charset=utf-8');
@@ -221,6 +222,9 @@ switch ($action) {
             while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
                 $hasPL = !empty($row['packinglist_file']);
                 $hasSJ = !empty($row['suratjalan_file']);
+                $rowId = (int)$row['id'];
+                $plUrls = buildSADocUrls($rowId, 'packinglist', $row['packinglist_file'], $row['packinglist_type']);
+                $sjUrls = buildSADocUrls($rowId, 'suratjalan', $row['suratjalan_file'], $row['suratjalan_type']);
 
                 // Status dokumen
                 if ($hasPL && $hasSJ) {
@@ -271,8 +275,14 @@ switch ($action) {
                     'has_suratjalan' => $hasSJ,
                     'packinglist_file' => $row['packinglist_file'],
                     'packinglist_type' => $row['packinglist_type'],
+                    'packinglist_preview_url'  => $plUrls['preview_url'],
+                    'packinglist_download_url' => $plUrls['download_url'],
+                    'packinglist_filename'     => $hasPL ? buildSADocFilename('packinglist', $row) : null,
                     'suratjalan_file'  => $row['suratjalan_file'],
                     'suratjalan_type'  => $row['suratjalan_type'],
+                    'suratjalan_preview_url'   => $sjUrls['preview_url'],
+                    'suratjalan_download_url'  => $sjUrls['download_url'],
+                    'suratjalan_filename'      => $hasSJ ? buildSADocFilename('suratjalan', $row) : null,
                     'status_doc'     => $statusDoc,
                     'status_pub'     => $statusPub,
                     'is_published'   => (bool)$row['is_published'],
@@ -711,6 +721,26 @@ switch ($action) {
             exit;
         }
 
+        $qDoc = sqlsrv_query(
+            $conn,
+            "SELECT id, no_do, no_bale, no_titipan, packinglist_file, packinglist_type, suratjalan_file, suratjalan_type
+             FROM dbo.sa_titipan
+             WHERE id = ? AND is_deleted = 0",
+            [$docId]
+        );
+        $docRow = $qDoc ? sqlsrv_fetch_array($qDoc, SQLSRV_FETCH_ASSOC) : null;
+        if (!$docRow) {
+            echo json_encode(['status' => 'error', 'message' => 'Data titipan tidak ditemukan.']);
+            exit;
+        }
+
+        $colFile = ($docType === 'packinglist') ? 'packinglist_file' : 'suratjalan_file';
+        $colType = ($docType === 'packinglist') ? 'packinglist_type' : 'suratjalan_type';
+        $colAt   = ($docType === 'packinglist') ? 'packinglist_at'   : 'suratjalan_at';
+        $colBy   = ($docType === 'packinglist') ? 'packinglist_by'   : 'suratjalan_by';
+        $oldFilePath = trim((string)($docRow[$colFile] ?? ''));
+        $oldFileType = trim((string)($docRow[$colType] ?? ''));
+
         $filePath = null;
         $fileType = null;
 
@@ -739,13 +769,25 @@ switch ($action) {
                 exit;
             }
 
-            $prefix = ($docType === 'packinglist') ? 'PL' : 'SJ';
             $uploadDir = $rootPath . '/uploads/sumber_agung/' . $docType . '/';
             if (!is_dir($uploadDir)) {
                 mkdir($uploadDir, 0755, true);
             }
 
-            $fileName = "{$prefix}_" . date('Ymd') . "_{$docId}.pdf";
+            $fileName = buildSADocFilename($docType, $docRow);
+            $candidateWebPath = "/gg_app/uploads/sumber_agung/{$docType}/{$fileName}";
+
+            // Hindari menimpa file milik data aktif lain jika terjadi duplikasi nama
+            $qConflict = sqlsrv_query(
+                $conn,
+                "SELECT TOP 1 id FROM dbo.sa_titipan WHERE {$colFile} = ? AND id <> ? AND is_deleted = 0",
+                [$candidateWebPath, $docId]
+            );
+            if ($qConflict && sqlsrv_has_rows($qConflict)) {
+                $fileName = pathinfo($fileName, PATHINFO_FILENAME) . "_{$docId}.pdf";
+                $candidateWebPath = "/gg_app/uploads/sumber_agung/{$docType}/{$fileName}";
+            }
+
             $destPath = $uploadDir . $fileName;
 
             if (!move_uploaded_file($file['tmp_name'], $destPath)) {
@@ -753,7 +795,7 @@ switch ($action) {
                 exit;
             }
 
-            $filePath = "/gg_app/uploads/sumber_agung/{$docType}/{$fileName}";
+            $filePath = $candidateWebPath;
             $fileType = 'file';
         } else {
             echo json_encode(['status' => 'error', 'message' => 'Tipe input tidak valid (file/url).']);
@@ -761,17 +803,27 @@ switch ($action) {
         }
 
         // Update database
-        $colFile = ($docType === 'packinglist') ? 'packinglist_file' : 'suratjalan_file';
-        $colType = ($docType === 'packinglist') ? 'packinglist_type' : 'suratjalan_type';
-        $colAt   = ($docType === 'packinglist') ? 'packinglist_at'   : 'suratjalan_at';
-        $colBy   = ($docType === 'packinglist') ? 'packinglist_by'   : 'suratjalan_by';
-
         $sqlUpdate = "UPDATE dbo.sa_titipan SET {$colFile} = ?, {$colType} = ?, {$colAt} = GETDATE(), {$colBy} = ?, updated_by = ?, updated_at = GETDATE() WHERE id = ? AND is_deleted = 0";
         $stmtUp = sqlsrv_query($conn, $sqlUpdate, [$filePath, $fileType, $currentUser['formatted'], $currentUser['user'], $docId]);
 
         if (!$stmtUp) {
             echo json_encode(['status' => 'error', 'message' => 'Gagal update database: ' . print_r(sqlsrv_errors(), true)]);
             exit;
+        }
+
+        // Bersihkan file lokal lama jika diganti dengan path berbeda dan tidak dipakai baris aktif lain
+        if ($oldFilePath !== '' && $oldFilePath !== $filePath && !isSAExternalDocUrl($oldFilePath, $oldFileType)) {
+            $qRef = sqlsrv_query(
+                $conn,
+                "SELECT TOP 1 id FROM dbo.sa_titipan WHERE {$colFile} = ? AND id <> ? AND is_deleted = 0",
+                [$oldFilePath, $docId]
+            );
+            if (!$qRef || !sqlsrv_has_rows($qRef)) {
+                $realOld = resolveSALocalDocPath($rootPath, $oldFilePath);
+                if ($realOld !== null) {
+                    @unlink($realOld);
+                }
+            }
         }
 
         $label = ($docType === 'packinglist') ? 'Packing List' : 'Surat Jalan';
@@ -832,6 +884,10 @@ switch ($action) {
             exit;
         }
 
+        $detailIdNum = (int)$rDetail['id'];
+        $plUrls = buildSADocUrls($detailIdNum, 'packinglist', $rDetail['packinglist_file'], $rDetail['packinglist_type']);
+        $sjUrls = buildSADocUrls($detailIdNum, 'suratjalan', $rDetail['suratjalan_file'], $rDetail['suratjalan_type']);
+
         $detail = [
             'id'             => (int)$rDetail['id'],
             'tgl_kirim'      => formatDateSA($rDetail['tgl_kirim']),
@@ -862,10 +918,16 @@ switch ($action) {
             'dodtdesc'       => trim($rDetail['dodtdesc'] ?? ''),
             'packinglist_file' => $rDetail['packinglist_file'],
             'packinglist_type' => $rDetail['packinglist_type'],
+            'packinglist_preview_url'  => $plUrls['preview_url'],
+            'packinglist_download_url' => $plUrls['download_url'],
+            'packinglist_filename'     => !empty($rDetail['packinglist_file']) ? buildSADocFilename('packinglist', $rDetail) : null,
             'packinglist_at'   => formatDateSA($rDetail['packinglist_at'], 'd/m/Y H:i'),
             'packinglist_by'   => trim($rDetail['packinglist_by'] ?? ''),
             'suratjalan_file'  => $rDetail['suratjalan_file'],
             'suratjalan_type'  => $rDetail['suratjalan_type'],
+            'suratjalan_preview_url'   => $sjUrls['preview_url'],
+            'suratjalan_download_url'  => $sjUrls['download_url'],
+            'suratjalan_filename'      => !empty($rDetail['suratjalan_file']) ? buildSADocFilename('suratjalan', $rDetail) : null,
             'suratjalan_at'    => formatDateSA($rDetail['suratjalan_at'], 'd/m/Y H:i'),
             'suratjalan_by'    => trim($rDetail['suratjalan_by'] ?? ''),
             'is_published'   => (bool)$rDetail['is_published'],

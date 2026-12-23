@@ -181,7 +181,7 @@ try {
 
             if ($isGrn) {
                 $grnPo++;
-            } else {
+            } elseif (!$isBatal) {
                 $notArrivedPo++;
             }
         }

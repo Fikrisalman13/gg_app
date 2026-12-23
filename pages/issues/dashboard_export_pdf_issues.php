@@ -70,18 +70,20 @@ function fetchApprovalSummary($conn3, string $tableName, string $startRange, str
     foreach ($allowedNames as $name) {
         $allowedMap[mb_strtoupper(trim($name))] = trim($name);
     }
-    // Dukung variasi ejaan Yusup Sam / Yusuf Sam
+    // Dukung variasi ejaan Yusup Sam / Yusuf Sam & Fikri Salman / Saman Ramadhan
     if (isset($allowedMap['YUSUP SAM'])) {
         $allowedMap['YUSUF SAM'] = $allowedMap['YUSUP SAM'];
     }
     if (isset($allowedMap['YUSUF SAM'])) {
         $allowedMap['YUSUP SAM'] = $allowedMap['YUSUF SAM'];
     }
+    if (isset($allowedMap['FIKRI SALMAN RAMADHAN'])) {
+        $allowedMap['FIKRI SAMAN RAMADHAN'] = $allowedMap['FIKRI SALMAN RAMADHAN'];
+    }
     
     $sql = "SELECT LTRIM(RTRIM(approveby)) AS approve_by, COUNT(*) AS count
             FROM {$tableName}
             WHERE approvedate BETWEEN :start_date AND :end_date
-              AND fgstatus = 'V'
               AND approveby IS NOT NULL
               AND LTRIM(RTRIM(approveby)) <> ''
             GROUP BY LTRIM(RTRIM(approveby))";
@@ -258,6 +260,24 @@ try {
             }
         }
         sqlsrv_free_stmt($stmtUserMap);
+    }
+
+    // Prioritaskan / Timpa dengan Master User dari PostgreSQL (tabel msuser Pro-Int ERP)
+    if (isset($conn3)) {
+        try {
+            $stmtPgUser = $conn3->query("SELECT LTRIM(RTRIM(userid)) AS user_id, LTRIM(RTRIM(username)) AS user_name 
+                                         FROM msuser 
+                                         WHERE userid IS NOT NULL AND username IS NOT NULL");
+            if ($stmtPgUser) {
+                while ($rPg = $stmtPgUser->fetch(PDO::FETCH_ASSOC)) {
+                    if (!empty($rPg['user_id']) && !empty($rPg['user_name'])) {
+                        $userMap[strtoupper($rPg['user_id'])] = $rPg['user_name'];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Fallback aman jika query gagal
+        }
     }
 
     // Daftar PIC yang diizinkan (whitelist filter)

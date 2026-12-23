@@ -820,7 +820,10 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
                     className: 'text-center',
                     render: function (data, type, row) {
                         if (row.has_packinglist) {
-                            return `<button type="button" class="btn-view-doc btn-open-pdf" data-id="${row.id}" data-url="${row.packinglist_file}" data-title="Packing List - ${row.no_do || row.no_bale || '-'}"><i class="fas fa-file-pdf"></i> Lihat PL</button>`;
+                            const plUrl = row.packinglist_preview_url || row.packinglist_file;
+                            const plDownloadUrl = row.packinglist_download_url || row.packinglist_file;
+                            const plFilename = row.packinglist_filename || '';
+                            return `<button type="button" class="btn-view-doc btn-open-pdf" data-id="${row.id}" data-url="${plUrl}" data-download-url="${plDownloadUrl}" data-filename="${plFilename}" data-title="Packing List - ${row.no_do || row.no_bale || '-'}"><i class="fas fa-file-pdf"></i> Lihat PL</button>`;
                         }
                         return '<span class="text-muted small">-</span>';
                     }
@@ -830,7 +833,10 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
                     className: 'text-center',
                     render: function (data, type, row) {
                         if (row.has_suratjalan) {
-                            return `<button type="button" class="btn-view-doc-green btn-open-pdf" data-id="${row.id}" data-url="${row.suratjalan_file}" data-title="Surat Jalan - ${row.no_do || row.no_bale || '-'}"><i class="fas fa-file-alt"></i> Lihat SJ</button>`;
+                            const sjUrl = row.suratjalan_preview_url || row.suratjalan_file;
+                            const sjDownloadUrl = row.suratjalan_download_url || row.suratjalan_file;
+                            const sjFilename = row.suratjalan_filename || '';
+                            return `<button type="button" class="btn-view-doc-green btn-open-pdf" data-id="${row.id}" data-url="${sjUrl}" data-download-url="${sjDownloadUrl}" data-filename="${sjFilename}" data-title="Surat Jalan - ${row.no_do || row.no_bale || '-'}"><i class="fas fa-file-alt"></i> Lihat SJ</button>`;
                         }
                         return '<span class="text-muted small">-</span>';
                     }
@@ -889,9 +895,11 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
 
         // ─── VIEW PDF & AUTO MARK VIEWED ────────────────────────────────────
         $(document).on('click', '.btn-open-pdf', function () {
-            const id = $(this).data('id');
-            const url = $(this).data('url');
-            const title = $(this).data('title');
+            const id = $(this).attr('data-id') || $(this).data('id');
+            const url = $(this).attr('data-url') || $(this).data('url');
+            const downloadUrl = $(this).attr('data-download-url') || url;
+            const filename = $(this).attr('data-filename') || '';
+            const title = $(this).attr('data-title') || $(this).data('title');
 
             if (!url) return;
 
@@ -901,7 +909,7 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
             $('#portalPdfTitle').html(`<i class="fas fa-file-pdf text-danger mr-2"></i> ${title}`);
             $('#portalPdfFrame').attr('src', url);
             $('#btnPortalOpenNewTab').attr('href', url);
-            $('#btnPortalDownload').attr('href', url);
+            $('#btnPortalDownload').attr('href', downloadUrl).attr('download', filename);
             $('#modalPortalPDF').modal('show');
         });
 
@@ -954,8 +962,11 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
 
                 // Action PL
                 if (d.packinglist_file) {
+                    const plUrl = d.packinglist_preview_url || d.packinglist_file;
+                    const plDownloadUrl = d.packinglist_download_url || d.packinglist_file;
+                    const plFilename = d.packinglist_filename || '';
                     $('#actionPL').html(`
-                        <button type="button" class="btn btn-sm btn-primary btn-open-pdf" data-id="${d.id}" data-url="${d.packinglist_file}" data-title="Packing List - ${d.no_titipan}">
+                        <button type="button" class="btn btn-sm btn-primary btn-open-pdf" data-id="${d.id}" data-url="${plUrl}" data-download-url="${plDownloadUrl}" data-filename="${plFilename}" data-title="Packing List - ${d.no_do || d.no_titipan}">
                             <i class="fas fa-eye mr-1"></i> Buka File
                         </button>
                     `);
@@ -965,8 +976,11 @@ $theme = strtolower($_SESSION['Theme'] ?? 'primary');
 
                 // Action SJ
                 if (d.suratjalan_file) {
+                    const sjUrl = d.suratjalan_preview_url || d.suratjalan_file;
+                    const sjDownloadUrl = d.suratjalan_download_url || d.suratjalan_file;
+                    const sjFilename = d.suratjalan_filename || '';
                     $('#actionSJ').html(`
-                        <button type="button" class="btn btn-sm btn-success btn-open-pdf" data-id="${d.id}" data-url="${d.suratjalan_file}" data-title="Surat Jalan - ${d.no_titipan}">
+                        <button type="button" class="btn btn-sm btn-success btn-open-pdf" data-id="${d.id}" data-url="${sjUrl}" data-download-url="${sjDownloadUrl}" data-filename="${sjFilename}" data-title="Surat Jalan - ${d.no_do || d.no_titipan}">
                             <i class="fas fa-eye mr-1"></i> Buka File
                         </button>
                     `);

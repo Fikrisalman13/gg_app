@@ -572,11 +572,11 @@ table.dataTable tbody tr:hover td.dtfc-fixed-left {
             <div class="card card-outline card-primary shadow-sm mb-3">
                 <div class="card-body py-2 px-3">
                     <form id="filterForm" class="row align-items-center">
-                        <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="col-md-2 col-sm-6 mb-2">
                             <label class="small text-muted mb-1 font-weight-bold">Dari Tgl Kirim</label>
                             <input type="date" class="form-control form-control-sm" id="filterDateFrom" name="date_from" value="<?= date('Y-m-01') ?>">
                         </div>
-                        <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="col-md-2 col-sm-6 mb-2">
                             <label class="small text-muted mb-1 font-weight-bold">Sampai Tgl Kirim</label>
                             <input type="date" class="form-control form-control-sm" id="filterDateTo" name="date_to" value="<?= date('Y-m-d') ?>">
                         </div>
@@ -597,12 +597,15 @@ table.dataTable tbody tr:hover td.dtfc-fixed-left {
                                 <option value="sudah_dilihat">Sudah Dilihat</option>
                             </select>
                         </div>
-                        <div class="col-md-2 col-sm-12 mb-2 text-right pt-md-3">
+                        <div class="col-md-4 col-sm-12 mb-2 text-right pt-md-3 d-flex flex-wrap justify-content-md-end align-items-center" style="gap: 6px;">
                             <button type="submit" class="btn btn-primary btn-sm px-3 font-weight-bold">
                                 <i class="fas fa-filter mr-1"></i> Filter
                             </button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm ml-1" id="btnResetFilter">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnResetFilter">
                                 Reset
+                            </button>
+                            <button type="button" class="btn btn-success btn-sm font-weight-bold" id="btnDownloadBulkZip" title="Download Massal ZIP (Packing List & Surat Jalan) sesuai filter aktif">
+                                <i class="fas fa-file-archive mr-1"></i> Download ZIP
                             </button>
                         </div>
                     </form>
@@ -1148,9 +1151,16 @@ table.dataTable tbody tr:hover td.dtfc-fixed-left {
 <script>
 $(document).ready(function () {
     const API_URL = '/gg_app/pages/sumber_agung/sumber_agung_serverside.php';
+    const BULK_ZIP_URL = '/gg_app/pages/sumber_agung/download_zip.php';
 
     let tableTitipan = null;
     let selectedIds = new Set();
+    let activeFilterState = {
+        date_from: $('#filterDateFrom').val(),
+        date_to: $('#filterDateTo').val(),
+        filter_doc: $('#filterDoc').val(),
+        filter_pub: $('#filterPub').val()
+    };
 
     // Toastr options
     toastr.options = {
@@ -1175,11 +1185,17 @@ $(document).ready(function () {
                 url: API_URL,
                 type: 'GET',
                 data: function (d) {
+                    activeFilterState = {
+                        date_from: $('#filterDateFrom').val(),
+                        date_to: $('#filterDateTo').val(),
+                        filter_doc: $('#filterDoc').val(),
+                        filter_pub: $('#filterPub').val()
+                    };
                     d.action     = 'load_data';
-                    d.date_from  = $('#filterDateFrom').val();
-                    d.date_to    = $('#filterDateTo').val();
-                    d.filter_doc = $('#filterDoc').val();
-                    d.filter_pub = $('#filterPub').val();
+                    d.date_from  = activeFilterState.date_from;
+                    d.date_to    = activeFilterState.date_to;
+                    d.filter_doc = activeFilterState.filter_doc;
+                    d.filter_pub = activeFilterState.filter_pub;
                 },
                 dataSrc: function (json) {
                     if (json.status !== 'ok') {
@@ -1266,7 +1282,8 @@ $(document).ready(function () {
                     render: function (data, type, row) {
                         const noRef = row.no_do || row.no_bale || '-';
                         if (row.has_packinglist && row.packinglist_file) {
-                            return `<span class="badge-doc-yes btn-preview-doc" data-url="${row.packinglist_file}" data-title="Packing List - No DO: ${noRef}" title="Klik untuk lihat PDF Packing List"><i class="fas fa-check"></i> Sudah</span>`;
+                            const plUrl = row.packinglist_preview_url || row.packinglist_file;
+                            return `<span class="badge-doc-yes btn-preview-doc" data-url="${plUrl}" data-title="Packing List - No DO: ${noRef}" title="Klik untuk lihat PDF Packing List"><i class="fas fa-check"></i> Sudah</span>`;
                         }
                         return `<span class="badge-doc-no btn-upload-doc" data-id="${row.id}" data-type="packinglist" title="Klik untuk upload Packing List"><i class="fas fa-times"></i> Belum</span>`;
                     }
@@ -1277,7 +1294,8 @@ $(document).ready(function () {
                     render: function (data, type, row) {
                         const noRef = row.no_do || row.no_bale || '-';
                         if (row.has_suratjalan && row.suratjalan_file) {
-                            return `<span class="badge-doc-yes btn-preview-doc" data-url="${row.suratjalan_file}" data-title="Surat Jalan - No DO: ${noRef}" title="Klik untuk lihat PDF Surat Jalan"><i class="fas fa-check"></i> Sudah</span>`;
+                            const sjUrl = row.suratjalan_preview_url || row.suratjalan_file;
+                            return `<span class="badge-doc-yes btn-preview-doc" data-url="${sjUrl}" data-title="Surat Jalan - No DO: ${noRef}" title="Klik untuk lihat PDF Surat Jalan"><i class="fas fa-check"></i> Sudah</span>`;
                         }
                         return `<span class="badge-doc-no btn-upload-doc" data-id="${row.id}" data-type="suratjalan" title="Klik untuk upload Surat Jalan"><i class="fas fa-times"></i> Belum</span>`;
                     }
@@ -1883,11 +1901,14 @@ $(document).ready(function () {
 
             // Packing List status
             if (d.packinglist_file) {
+                const plPreviewUrl = d.packinglist_preview_url || d.packinglist_file;
+                const plDownloadUrl = d.packinglist_download_url || d.packinglist_file;
+                const plFilename = d.packinglist_filename || d.packinglist_file.split('/').pop();
                 $('#badgePLStatus').html('<span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> Sudah Ada</span>');
-                $('#textPLFile').text(d.packinglist_file.split('/').pop());
+                $('#textPLFile').text(plFilename);
                 $('#textPLMeta').text(`Diupload oleh: ${d.packinglist_by || '-'} pada ${d.packinglist_at || '-'}`);
-                $('#btnPreviewPL').attr('data-url', d.packinglist_file).attr('data-title', `Packing List - ${noBaleDisplay}`);
-                $('#btnDownloadPL').attr('href', d.packinglist_file);
+                $('#btnPreviewPL').attr('data-url', plPreviewUrl).attr('data-title', `Packing List - ${noBaleDisplay}`);
+                $('#btnDownloadPL').attr('href', plDownloadUrl).attr('download', plFilename);
                 $('#infoPLUploaded').show();
             } else {
                 $('#badgePLStatus').html('<span class="badge badge-warning px-2 py-1"><i class="fas fa-clock mr-1"></i> Belum Ada</span>');
@@ -1896,11 +1917,14 @@ $(document).ready(function () {
 
             // Surat Jalan status
             if (d.suratjalan_file) {
+                const sjPreviewUrl = d.suratjalan_preview_url || d.suratjalan_file;
+                const sjDownloadUrl = d.suratjalan_download_url || d.suratjalan_file;
+                const sjFilename = d.suratjalan_filename || d.suratjalan_file.split('/').pop();
                 $('#badgeSJStatus').html('<span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> Sudah Ada</span>');
-                $('#textSJFile').text(d.suratjalan_file.split('/').pop());
+                $('#textSJFile').text(sjFilename);
                 $('#textSJMeta').text(`Diupload oleh: ${d.suratjalan_by || '-'} pada ${d.suratjalan_at || '-'}`);
-                $('#btnPreviewSJ').attr('data-url', d.suratjalan_file).attr('data-title', `Surat Jalan - ${noBaleDisplay}`);
-                $('#btnDownloadSJ').attr('href', d.suratjalan_file);
+                $('#btnPreviewSJ').attr('data-url', sjPreviewUrl).attr('data-title', `Surat Jalan - ${noBaleDisplay}`);
+                $('#btnDownloadSJ').attr('href', sjDownloadUrl).attr('download', sjFilename);
                 $('#infoSJUploaded').show();
             } else {
                 $('#badgeSJStatus').html('<span class="badge badge-warning px-2 py-1"><i class="fas fa-clock mr-1"></i> Belum Ada</span>');
@@ -2065,6 +2089,105 @@ $(document).ready(function () {
         $('#pdfPreviewTitle').html('<i class="fas fa-file-pdf text-danger mr-2"></i> Preview PDF');
         if ($('#modalDetail').hasClass('show')) {
             $('body').addClass('modal-open');
+        }
+    });
+
+    // ─── DOWNLOAD MASSAL ZIP SESUAI FILTER AKTIF ─────────────────────────
+    function isLocalPdfDoc(filePath, fileType) {
+        const path = String(filePath || '').trim();
+        if (!path) return false;
+        if (String(fileType || '').trim().toLowerCase() === 'url') return false;
+        if (/^https?:\/\//i.test(path) && !/\/gg_app\//i.test(path)) return false;
+        return true;
+    }
+
+    function extractDownloadFilename(dispositionHeader, fallbackName) {
+        if (!dispositionHeader) return fallbackName;
+        const utf8Match = dispositionHeader.match(/filename\*=UTF-8''([^;\n]+)/i);
+        if (utf8Match && utf8Match[1]) {
+            try {
+                return decodeURIComponent(utf8Match[1].trim());
+            } catch (e) {}
+        }
+        const basicMatch = dispositionHeader.match(/filename="?([^";\n]+)"?/i);
+        if (basicMatch && basicMatch[1]) {
+            return basicMatch[1].trim();
+        }
+        return fallbackName;
+    }
+
+    $('#btnDownloadBulkZip').on('click', async function () {
+        if (!tableTitipan) return;
+
+        const filteredRows = tableTitipan.rows({ search: 'applied' }).data().toArray();
+        const hasAnyPdf = filteredRows.some(r =>
+            isLocalPdfDoc(r.packinglist_file, r.packinglist_type) ||
+            isLocalPdfDoc(r.suratjalan_file, r.suratjalan_type)
+        );
+
+        if (!filteredRows.length || !hasAnyPdf) {
+            Swal.fire(
+                'Tidak Ada File PDF',
+                'Tidak ditemukan file PDF Packing List atau Surat Jalan lokal pada data yang sedang difilter.',
+                'info'
+            );
+            return;
+        }
+
+        const $btn = $(this);
+        const originalHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Menyiapkan ZIP...');
+
+        try {
+            const formData = new FormData();
+            formData.append('date_from', activeFilterState.date_from || '');
+            formData.append('date_to', activeFilterState.date_to || '');
+            formData.append('filter_doc', activeFilterState.filter_doc || '');
+            formData.append('filter_pub', activeFilterState.filter_pub || '');
+
+            const searchKeyword = (tableTitipan.search() || '').trim();
+            if (searchKeyword !== '') {
+                formData.append('ids', JSON.stringify(filteredRows.map(r => r.id)));
+            }
+
+            const resp = await fetch(BULK_ZIP_URL, {
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin'
+            });
+
+            const contentType = (resp.headers.get('Content-Type') || '').toLowerCase();
+            if (!resp.ok || contentType.includes('application/json')) {
+                let errMsg = 'Gagal mengunduh arsip ZIP.';
+                try {
+                    const errJson = await resp.json();
+                    if (errJson && errJson.message) errMsg = errJson.message;
+                } catch (e) {}
+                Swal.fire('Gagal Download ZIP', errMsg, 'warning');
+                return;
+            }
+
+            const blob = await resp.blob();
+            const zipName = extractDownloadFilename(
+                resp.headers.get('Content-Disposition'),
+                'Sumber_Agung_Dokumen.zip'
+            );
+
+            const blobUrl = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = blobUrl;
+            a.download = zipName;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(blobUrl);
+            a.remove();
+
+            toastr.success(`Arsip ${zipName} berhasil diunduh.`);
+        } catch (err) {
+            Swal.fire('Error', 'Terjadi kesalahan jaringan saat menyiapkan arsip ZIP.', 'error');
+        } finally {
+            $btn.prop('disabled', false).html(originalHtml);
         }
     });
 

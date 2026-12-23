@@ -12,6 +12,7 @@ if (session_status() === PHP_SESSION_NONE) {
 $rootPath = dirname(__DIR__, 3);
 require_once $rootPath . '/koneksi.php';
 require_once $rootPath . '/koneksi3.php';
+require_once __DIR__ . '/pr_online_sync_helper.php';
 
 // Validasi autentikasi login
 if (empty($_SESSION['UserName'])) {
@@ -33,42 +34,9 @@ $permissions = $permStmt ? sqlsrv_fetch_array($permStmt, SQLSRV_FETCH_ASSOC) : [
 $canAdd = !empty($permissions['CanAdd']) || $groupId == 1;
 $canDelete = !empty($permissions['CanDelete']) || $groupId == 1;
 
-// Sinkronisasi otomatis No PO dari ERP untuk PR yang belum berstatus Selesai
-$sqlSyncCheck = "SELECT pphdid FROM dbo.pr_online_header WHERE status_pengerjaan != 'Selesai' OR no_po IS NULL OR no_po = ''";
-$stmtSyncCheck = sqlsrv_query($conn, $sqlSyncCheck);
-$activePphdids = [];
-if ($stmtSyncCheck !== false) {
-    while ($rSync = sqlsrv_fetch_array($stmtSyncCheck, SQLSRV_FETCH_ASSOC)) {
-        $activePphdids[] = (int)$rSync['pphdid'];
-    }
-}
-
-if (!empty($activePphdids)) {
-    $activePphdids = array_unique($activePphdids);
-    $placeholders = implode(',', array_fill(0, count($activePphdids), '?'));
-    $sqlPgSync = "SELECT DISTINCT 
-                    d.popphdid, 
-                    p.ponmbr, 
-                    p.podate 
-                  FROM prpodt d 
-                  JOIN prpohd p ON d.pohdid = p.pohdid 
-                  WHERE d.popphdid IN ($placeholders) 
-                    AND p.ponmbr IS NOT NULL 
-                    AND TRIM(p.ponmbr) != ''";
-    $stmtPgSync = $conn3->prepare($sqlPgSync);
-    $stmtPgSync->execute(array_values($activePphdids));
-    $foundPos = $stmtPgSync->fetchAll(PDO::FETCH_ASSOC);
-
-    foreach ($foundPos as $po) {
-        $poPphdid = (int)$po['popphdid'];
-        $poNmbr   = trim($po['ponmbr']);
-        $poDate   = !empty($po['podate']) ? substr($po['podate'], 0, 10) : null;
-        $upSql = "UPDATE dbo.pr_online_header 
-                  SET no_po = ?, po_date = ?, status_pengerjaan = 'Selesai' 
-                  WHERE pphdid = ? AND (no_po IS NULL OR no_po = '' OR status_pengerjaan != 'Selesai')";
-        sqlsrv_query($conn, $upSql, [$poNmbr, $poDate, $poPphdid]);
-    }
-}
+// Pastikan kolom schema No PO detail tersedia & sinkronkan No PO per item produk (ppdtid)
+ensurePrOnlinePoSchema($conn);
+syncPoFromErp($conn, $conn3);
 
 // Filter Form
 $dateFrom     = trim($_GET['date_from'] ?? '');
@@ -125,7 +93,8 @@ $sqlList = "SELECT
                 h.assigned_at,
                 h.no_po,
                 h.po_date,
-                COUNT(d.id) AS total_items
+                COUNT(d.id) AS total_items,
+                SUM(CASE WHEN d.no_po IS NOT NULL AND LTRIM(RTRIM(d.no_po)) <> '' THEN 1 ELSE 0 END) AS total_items_po
             FROM dbo.pr_online_header h
             LEFT JOIN dbo.pr_online_detail d ON h.id = d.header_id
             $whereSql
@@ -201,10 +170,10 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                 </div>
 
                 <div class="col-md-3 col-sm-6 col-12 mb-2">
-                    <div class="info-box shadow-sm status-stat-card border" data-status="Belum Dikerjakan" style="cursor: pointer;" title="Klik untuk memfilter status Belum Dikerjakan">
+                    <div class="info-box shadow-sm status-stat-card border" data-status="Belum Dikerjakan" style="cursor: pointer;" title="Klik untuk memfilter status Menunggu Approval Checkout">
                         <span class="info-box-icon bg-warning text-white elevation-1"><i class="fas fa-clock"></i></span>
                         <div class="info-box-content">
-                            <span class="info-box-text font-weight-bold text-warning">Belum Dikerjakan</span>
+                            <span class="info-box-text font-weight-bold text-warning">Menunggu Approval Checkout</span>
                             <span class="info-box-number text-warning" style="font-size: 1.4rem;"><?= $statTotalBelum ?></span>
                         </div>
                     </div>
@@ -239,6 +208,9 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                             <i class="fas fa-list-alt mr-1 text-<?= htmlspecialchars($themeColor) ?>"></i> Daftar PR Terpilih (Untuk PO Online)
                         </h3>
                         <div class="card-tools">
+                            <a href="export_pdf_pr_online.php" target="_blank" id="btnExportPdf" class="btn btn-danger btn-sm shadow-sm mr-1">
+                                <i class="fas fa-file-pdf mr-1"></i> Export PDF
+                            </a>
                             <?php if ($canAdd): ?>
                                 <button type="button" class="btn btn-<?= htmlspecialchars($themeColor) ?> btn-sm shadow-sm" id="btnOpenAddModal">
                                     <i class="fas fa-plus-circle mr-1"></i> Tambah PR Online
@@ -266,7 +238,7 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                         </label>
                         <select class="form-control form-control-sm mr-3 mb-2" id="filter_status" name="filter_status">
                             <option value="" <?= $filterStatus === '' ? 'selected' : '' ?>>Semua Status</option>
-                            <option value="Belum Dikerjakan" <?= $filterStatus === 'Belum Dikerjakan' ? 'selected' : '' ?>>Belum Dikerjakan</option>
+                            <option value="Belum Dikerjakan" <?= $filterStatus === 'Belum Dikerjakan' ? 'selected' : '' ?>>Menunggu Approval Checkout</option>
                             <option value="Sedang Dikerjakan" <?= $filterStatus === 'Sedang Dikerjakan' ? 'selected' : '' ?>>Sedang Dikerjakan</option>
                             <option value="Selesai" <?= $filterStatus === 'Selesai' ? 'selected' : '' ?>>Selesai</option>
                         </select>
@@ -311,14 +283,16 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                                     $picName = trim($r['pic_name'] ?? '');
                                     $picUser = trim($r['pic_username'] ?? '');
                                     $noPo = trim($r['no_po'] ?? '');
+                                    $totalItems = (int)($r['total_items'] ?? 0);
+                                    $totalItemsPo = (int)($r['total_items_po'] ?? 0);
 
-                                    // Badge status pengerjaan
-                                    if ($statusPengerjaan === 'Selesai' || !empty($noPo)) {
+                                    // Badge status pengerjaan (Selesai hanya jika seluruh item terpilih sudah ber-PO)
+                                    if ($statusPengerjaan === 'Selesai') {
                                         $statusBadge = '<span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i>Selesai</span>';
                                     } elseif ($statusPengerjaan === 'Sedang Dikerjakan') {
                                         $statusBadge = '<span class="badge badge-primary px-2 py-1"><i class="fas fa-user-clock mr-1"></i>Sedang Dikerjakan</span>';
                                     } else {
-                                        $statusBadge = '<span class="badge badge-warning px-2 py-1 text-dark"><i class="fas fa-clock mr-1"></i>Belum Dikerjakan</span>';
+                                        $statusBadge = '<span class="badge badge-warning px-2 py-1 text-dark"><i class="fas fa-clock mr-1"></i>Menunggu Approval Checkout</span>';
                                     }
 
                                     // Boleh lepas tugas jika user adalah PIC terkait atau Admin
@@ -340,7 +314,16 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                                         </td>
                                         <td class="text-center align-middle font-weight-bold">
                                             <?php if (!empty($noPo)): ?>
-                                                <span class="badge badge-success px-2 py-1"><i class="fas fa-file-invoice mr-1"></i><?= $e($noPo) ?></span>
+                                                <div class="d-flex flex-wrap justify-content-center" style="gap: 3px;">
+                                                    <?php foreach (array_filter(array_map('trim', explode(',', $noPo))) as $poItem): ?>
+                                                        <span class="badge badge-success px-2 py-1"><i class="fas fa-file-invoice mr-1"></i><?= $e($poItem) ?></span>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                                <?php if ($totalItems > 0 && $totalItemsPo < $totalItems): ?>
+                                                    <div class="text-muted mt-1" style="font-size: 0.72rem; font-weight: 500;">
+                                                        <?= $totalItemsPo ?>/<?= $totalItems ?> Item ber-PO
+                                                    </div>
+                                                <?php endif; ?>
                                             <?php else: ?>
                                                 <span class="text-muted font-italic">-</span>
                                             <?php endif; ?>
@@ -349,7 +332,7 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                                         <td class="align-middle"><?= nl2br($e($r['ppdesc'] ?: '-')) ?></td>
                                         <td class="text-center align-middle">
                                             <span class="badge badge-info px-2 py-1 font-weight-bold">
-                                                <i class="fas fa-boxes mr-1"></i><?= (int)$r['total_items'] ?> Item
+                                                <i class="fas fa-boxes mr-1"></i><?= $totalItems ?> Item
                                             </span>
                                         </td>
                                         <td class="text-center align-middle"><span class="badge badge-light border"><?= $e($r['created_by']) ?></span></td>
@@ -357,7 +340,7 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                                         <td class="text-center align-middle">
                                             <div class="d-inline-flex align-items-center justify-content-center" style="gap: 4px; white-space: nowrap;">
                                                 <!-- Tombol Ambil PR (Jika Belum Dikerjakan) -->
-                                                <?php if ($statusPengerjaan === 'Belum Dikerjakan' && empty($noPo)): ?>
+                                                <?php if ($statusPengerjaan === 'Belum Dikerjakan'): ?>
                                                     <button type="button" class="btn btn-success btn-xs px-2 shadow-sm btn-assign-pr" data-id="<?= (int)$r['id'] ?>" data-pr="<?= $e($r['ppnmbr']) ?>" title="Ambil PR ini (Tugaskan ke Saya)">
                                                         <i class="fas fa-hand-holding mr-1"></i>Ambil
                                                     </button>
@@ -433,7 +416,7 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                         <div class="spinner-border text-primary" role="status">
                             <span class="sr-only">Memuat data...</span>
                         </div>
-                        <div class="text-muted mt-2">Sedang memuat data Purchase Request (Status Approve) dari ERP...</div>
+                        <div class="text-muted mt-2">Sedang memuat data Purchase Request (Approve &amp; Outstanding) dari ERP...</div>
                     </div>
 
                     <div id="wrapperAvailablePr" class="d-none">
@@ -605,6 +588,7 @@ $e = static fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                                 <th style="width: 80px;">Qty</th>
                                 <th style="width: 70px;">Satuan</th>
                                 <th>Keterangan / Spesifikasi</th>
+                                <th style="width: 150px;">No PO</th>
                                 <?php if ($canDelete): ?>
                                     <th style="width: 50px;">Aksi</th>
                                 <?php endif; ?>
@@ -689,6 +673,16 @@ $(document).ready(function() {
         $('#filterForm').submit();
     });
 
+    // Export PDF mengikuti filter aktif pada form
+    $('#btnExportPdf').on('click', function() {
+        const params = new URLSearchParams({
+            date_from: $('#date_from').val() || '',
+            date_to: $('#date_to').val() || '',
+            filter_status: $('#filter_status').val() || ''
+        });
+        $(this).attr('href', 'export_pdf_pr_online.php?' + params.toString());
+    });
+
     // 2. Tombol Ambil PR (Assign PIC)
     $('#prOnlineTable').on('click', '.btn-assign-pr', function() {
         const id = $(this).data('id');
@@ -743,7 +737,7 @@ $(document).ready(function() {
 
         Swal.fire({
             title: 'Lepas Penugasan PR?',
-            html: `Apakah Anda ingin membatalkan penugasan untuk PR <b>${prNumber}</b>?<br><small class="text-muted">Status akan kembali menjadi 'Belum Dikerjakan' dan dapat diambil oleh PIC lain.</small>`,
+            html: `Apakah Anda ingin membatalkan penugasan untuk PR <b>${prNumber}</b>?<br><small class="text-muted">Status akan kembali menjadi 'Menunggu Approval Checkout' dan dapat diambil oleh PIC lain.</small>`,
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#ffc107',
@@ -1173,6 +1167,7 @@ $(document).ready(function() {
     });
 
     // 6. Tombol Lihat Detail Produk
+    const detailColspan = canDelete ? 8 : 7;
     let currentDetailHeaderId = null;
     $('#prOnlineTable').on('click', '.btn-view-detail', function() {
         const headerId = $(this).data('id');
@@ -1190,7 +1185,7 @@ $(document).ready(function() {
         $('#infoPrUser').text('Memuat...');
         $('#infoPrDesc').text('Memuat...');
         $('#detailItemCountBadge').text('');
-        $('#detailProductTableBody').html('<tr><td colspan="7" class="text-center py-4"><i class="fas fa-spinner fa-spin mr-1"></i> Memuat detail produk...</td></tr>');
+        $('#detailProductTableBody').html(`<tr><td colspan="${detailColspan}" class="text-center py-4"><i class="fas fa-spinner fa-spin mr-1"></i> Memuat detail produk...</td></tr>`);
 
         $('#modalDetailPr').modal('show');
         loadPrDetail(headerId);
@@ -1212,16 +1207,16 @@ $(document).ready(function() {
                     $('#infoPrOrg').text(h.prorgname || '-');
                     $('#infoPrUser').text(h.created_by || '-');
                     $('#infoPrDesc').html(h.ppdesc ? h.ppdesc.replace(/\n/g, '<br>') : '-');
-                    $('#detailItemCountBadge').text(`${res.total_items} Produk`);
+                    $('#detailItemCountBadge').text(`${res.total_items} Produk (${res.total_po_items || 0} ber-PO)`);
 
                     // Status Badge
                     let stHtml = '';
-                    if (h.status_pengerjaan === 'Selesai' || (h.no_po && h.no_po.trim() !== '')) {
+                    if (h.status_pengerjaan === 'Selesai') {
                         stHtml = '<span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i>Selesai</span>';
                     } else if (h.status_pengerjaan === 'Sedang Dikerjakan') {
                         stHtml = '<span class="badge badge-primary px-2 py-1"><i class="fas fa-user-clock mr-1"></i>Sedang Dikerjakan</span>';
                     } else {
-                        stHtml = '<span class="badge badge-warning px-2 py-1 text-dark"><i class="fas fa-clock mr-1"></i>Belum Dikerjakan</span>';
+                        stHtml = '<span class="badge badge-warning px-2 py-1 text-dark"><i class="fas fa-clock mr-1"></i>Menunggu Approval Checkout</span>';
                     }
                     $('#infoPrStatusPengerjaan').html(stHtml);
 
@@ -1235,6 +1230,17 @@ $(document).ready(function() {
                     let rowsHtml = '';
                     if (res.details && res.details.length > 0) {
                         res.details.forEach(function(item) {
+                            let poCellHtml = '<span class="badge badge-light border text-muted font-italic">Belum ada PO</span>';
+                            if (item.no_po && item.no_po.trim() !== '') {
+                                const poBadges = item.no_po.split(',').map(p => p.trim()).filter(Boolean)
+                                    .map(p => `<span class="badge badge-success px-2 py-1"><i class="fas fa-file-invoice mr-1"></i>${p}</span>`)
+                                    .join(' ');
+                                const poDateTxt = (item.po_date_formatted && item.po_date_formatted !== '-')
+                                    ? `<div class="text-muted mt-1" style="font-size: 0.72rem;">Tgl: ${item.po_date_formatted}</div>`
+                                    : '';
+                                poCellHtml = `<div class="d-flex flex-wrap justify-content-center" style="gap: 2px;">${poBadges}</div>${poDateTxt}`;
+                            }
+
                             rowsHtml += `
                                 <tr id="rowDetailItem_${item.id}">
                                     <td class="text-center font-weight-bold">${item.no}</td>
@@ -1243,6 +1249,7 @@ $(document).ready(function() {
                                     <td class="text-right font-weight-bold">${item.ppqty}</td>
                                     <td class="text-center"><span class="badge badge-light border">${item.uomname}</span></td>
                                     <td>${item.ppproddesc}</td>
+                                    <td class="text-center align-middle">${poCellHtml}</td>
                                     ${canDelete ? `
                                         <td class="text-center">
                                             <button type="button" class="btn btn-danger btn-xs btn-delete-detail-item" data-id="${item.id}" data-name="${item.ppprodname}" title="Hapus Produk Ini">
@@ -1254,15 +1261,15 @@ $(document).ready(function() {
                             `;
                         });
                     } else {
-                        rowsHtml = '<tr><td colspan="7" class="text-center text-muted py-3">Tidak ada detail item produk yang tersimpan.</td></tr>';
+                        rowsHtml = `<tr><td colspan="${detailColspan}" class="text-center text-muted py-3">Tidak ada detail item produk yang tersimpan.</td></tr>`;
                     }
                     $('#detailProductTableBody').html(rowsHtml);
                 } else {
-                    $('#detailProductTableBody').html(`<tr><td colspan="7" class="text-center text-danger py-3">${res.message || 'Gagal memuat detail.'}</td></tr>`);
+                    $('#detailProductTableBody').html(`<tr><td colspan="${detailColspan}" class="text-center text-danger py-3">${res.message || 'Gagal memuat detail.'}</td></tr>`);
                 }
             },
             error: function() {
-                $('#detailProductTableBody').html('<tr><td colspan="7" class="text-center text-danger py-3">Gagal mengambil data dari server.</td></tr>');
+                $('#detailProductTableBody').html(`<tr><td colspan="${detailColspan}" class="text-center text-danger py-3">Gagal mengambil data dari server.</td></tr>`);
             }
         });
     }

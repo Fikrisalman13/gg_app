@@ -10,6 +10,7 @@ if (session_status() === PHP_SESSION_NONE) {
 
 $rootPath = dirname(__DIR__, 2);
 require_once $rootPath . '/koneksi.php';
+require_once __DIR__ . '/sa_pdf_helper.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -79,6 +80,9 @@ switch ($action) {
             while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
                 $hasPL = !empty($row['packinglist_file']);
                 $hasSJ = !empty($row['suratjalan_file']);
+                $rowId = (int)$row['id'];
+                $plUrls = buildSADocUrls($rowId, 'packinglist', $row['packinglist_file'], $row['packinglist_type']);
+                $sjUrls = buildSADocUrls($rowId, 'suratjalan', $row['suratjalan_file'], $row['suratjalan_type']);
 
                 $data[] = [
                     'no'               => $no++,
@@ -108,9 +112,15 @@ switch ($action) {
                     'has_packinglist'  => $hasPL,
                     'packinglist_file' => $row['packinglist_file'],
                     'packinglist_type' => $row['packinglist_type'],
+                    'packinglist_preview_url'  => $plUrls['preview_url'],
+                    'packinglist_download_url' => $plUrls['download_url'],
+                    'packinglist_filename'     => $hasPL ? buildSADocFilename('packinglist', $row) : null,
                     'has_suratjalan'   => $hasSJ,
                     'suratjalan_file'  => $row['suratjalan_file'],
                     'suratjalan_type'  => $row['suratjalan_type'],
+                    'suratjalan_preview_url'   => $sjUrls['preview_url'],
+                    'suratjalan_download_url'  => $sjUrls['download_url'],
+                    'suratjalan_filename'      => $hasSJ ? buildSADocFilename('suratjalan', $row) : null,
                     'is_viewed'        => (bool)$row['is_viewed'],
                 ];
             }
@@ -167,6 +177,10 @@ switch ($action) {
             "UPDATE dbo.sa_titipan SET is_viewed = 1, viewed_at = GETDATE(), viewed_by = ? WHERE id = ? AND is_viewed = 0",
             [$viewerName, $id]);
 
+        $detailIdNum = (int)$row['id'];
+        $plUrls = buildSADocUrls($detailIdNum, 'packinglist', $row['packinglist_file'], $row['packinglist_type']);
+        $sjUrls = buildSADocUrls($detailIdNum, 'suratjalan', $row['suratjalan_file'], $row['suratjalan_type']);
+
         $detail = [
             'id'               => (int)$row['id'],
             'tgl_kirim'        => formatDatePortal($row['tgl_kirim']),
@@ -196,8 +210,14 @@ switch ($action) {
             'dodesc'           => trim($row['dodesc'] ?? ''),
             'packinglist_file' => $row['packinglist_file'],
             'packinglist_type' => $row['packinglist_type'],
+            'packinglist_preview_url'  => $plUrls['preview_url'],
+            'packinglist_download_url' => $plUrls['download_url'],
+            'packinglist_filename'     => !empty($row['packinglist_file']) ? buildSADocFilename('packinglist', $row) : null,
             'suratjalan_file'  => $row['suratjalan_file'],
             'suratjalan_type'  => $row['suratjalan_type'],
+            'suratjalan_preview_url'   => $sjUrls['preview_url'],
+            'suratjalan_download_url'  => $sjUrls['download_url'],
+            'suratjalan_filename'      => !empty($row['suratjalan_file']) ? buildSADocFilename('suratjalan', $row) : null,
             'published_at'     => formatDatePortal($row['published_at'], 'd/m/Y H:i'),
         ];
 

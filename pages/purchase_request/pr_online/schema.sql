@@ -21,7 +21,7 @@ BEGIN
         pic_name NVARCHAR(150) NULL,
         pic_username VARCHAR(100) NULL,
         assigned_at DATETIME NULL,
-        no_po VARCHAR(100) NULL,
+        no_po VARCHAR(500) NULL,
         po_date DATE NULL
     );
 
@@ -47,6 +47,8 @@ BEGIN
         uomname VARCHAR(50) NULL,
         ppprice DECIMAL(18, 4) DEFAULT 0,
         pptotalprice DECIMAL(18, 4) DEFAULT 0,
+        no_po VARCHAR(500) NULL,
+        po_date DATE NULL,
         created_at DATETIME DEFAULT GETDATE(),
         CONSTRAINT FK_pr_online_detail_header FOREIGN KEY (header_id) 
             REFERENCES dbo.pr_online_header(id) ON DELETE CASCADE

@@ -47,7 +47,7 @@ if (!function_exists('abl_collect_source_values')) {
             ),
             'perble_range_1_m3_hari' => abl_query_sum(
                 $conn,
-                "SELECT SUM(jumlah_debit_m3) AS total_debit FROM dbo.perblerange1_harian WHERE CAST(tanggal AS DATE)=?",
+                "SELECT SUM(total_pemakaian_m3) AS total_debit FROM dbo.perblerange1_harian WHERE CAST(tanggal AS DATE)=?",
                 'total_debit',
                 $tanggal
             ),

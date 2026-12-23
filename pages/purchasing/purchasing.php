@@ -733,9 +733,12 @@ $themeColor = $_SESSION['Theme'] ?? 'primary';
                                     <option value="Ditolak / Revisi">Ditolak / Revisi</option>
                                 </select>
                             </div>
-                            <div class="col-md-3 col-sm-6 mb-2">
+                            <div class="col-md-3 col-sm-6 mb-2 d-flex align-items-center flex-wrap" style="gap: 8px;">
                                 <button type="button" class="btn btn-secondary btn-sm px-3" id="btnResetFilter">
                                     <i class="fas fa-undo mr-1"></i> Reset Filter
+                                </button>
+                                <button type="button" class="btn btn-success btn-sm px-3 font-weight-bold shadow-sm" id="btnOpenExportModal" title="Export data Serah Terima Purchasing ke Excel (.xlsx)">
+                                    <i class="fas fa-file-excel mr-1"></i> Export Excel
                                 </button>
                             </div>
                         </div>
@@ -1160,6 +1163,108 @@ $themeColor = $_SESSION['Theme'] ?? 'primary';
         <button type="button" class="btn btn-batch-submit" id="btnTriggerBatchSign">
             <i class="fas fa-file-signature mr-2"></i> <span id="batchFloatingBtnText">Tandatangani Dokumen Terpilih</span>
         </button>
+    </div>
+</div>
+
+<!-- ======================================================= -->
+<!-- MODAL OPSI EXPORT EXCEL SERAH TERIMA PURCHASING          -->
+<!-- ======================================================= -->
+<div class="modal fade" id="modalExportExcel" tabindex="-1" role="dialog" aria-labelledby="modalExportExcelLabel" aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title font-weight-bold" id="modalExportExcelLabel">
+                    <i class="fas fa-file-excel mr-2"></i> Export Excel Serah Terima Purchasing
+                </h5>
+                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form id="formExportExcel">
+                <div class="modal-body">
+                    <div class="alert alert-light border small mb-3 py-2 px-3">
+                        <i class="fas fa-info-circle text-success mr-1"></i>
+                        File <strong>.xlsx</strong> disusun <strong>1 dokumen = 1 baris</strong> dengan kolom terpisah
+                        <strong>Menunggu Tanda Tangan (✓)</strong> &amp; <strong>Sudah Ditandatangani (✓)</strong>,
+                        serta ringkasan total otomatis.
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small font-weight-bold text-muted">
+                            <i class="fas fa-calendar-alt mr-1"></i> Rentang Tanggal Dokumen
+                        </span>
+                        <div class="btn-group btn-group-xs" role="group" aria-label="Preset Tanggal">
+                            <button type="button" class="btn btn-outline-secondary btn-xs btn-export-date-preset" data-preset="all">Semua</button>
+                            <button type="button" class="btn btn-outline-secondary btn-xs btn-export-date-preset" data-preset="today">Hari Ini</button>
+                            <button type="button" class="btn btn-outline-secondary btn-xs btn-export-date-preset" data-preset="month">Bulan Ini</button>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-sm-6 mb-3">
+                            <label for="exportDateFrom" class="small text-muted mb-1">Dari Tanggal</label>
+                            <input type="date" id="exportDateFrom" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-sm-6 mb-3">
+                            <label for="exportDateTo" class="small text-muted mb-1">Sampai Tanggal</label>
+                            <input type="date" id="exportDateTo" class="form-control form-control-sm">
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-sm-6 mb-3">
+                            <label for="exportFilterType" class="small font-weight-bold text-muted mb-1">
+                                <i class="fas fa-filter mr-1"></i> Filter Type
+                            </label>
+                            <select id="exportFilterType" class="form-control form-control-sm">
+                                <option value="">Semua Type</option>
+                                <option value="PO">PO</option>
+                                <option value="Purchase Return">Purchase Return</option>
+                                <option value="COD">COD</option>
+                                <option value="RFP">RFP</option>
+                                <option value="OFFSET">OFFSET</option>
+                                <option value="Kontrabon">Kontrabon</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6 mb-3">
+                            <label for="exportFilterStatus" class="small font-weight-bold text-muted mb-1">
+                                <i class="fas fa-check-double mr-1"></i> Status TTD Accounting
+                            </label>
+                            <select id="exportFilterStatus" class="form-control form-control-sm">
+                                <option value="">Semua Status</option>
+                                <option value="Menunggu TTD">Menunggu TTD</option>
+                                <option value="Sudah Ditandatangani">Sudah Ditandatangani</option>
+                                <option value="Ditolak / Revisi">Ditolak / Revisi</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label for="exportSearch" class="small font-weight-bold text-muted mb-1">
+                            <i class="fas fa-search mr-1"></i> Kata Kunci Pencarian (Opsional)
+                        </label>
+                        <input type="text" id="exportSearch" class="form-control form-control-sm" placeholder="No PO, Vendor, Pengirim, Penerima, atau Type...">
+                    </div>
+
+                    <div class="form-group mb-0">
+                        <label for="exportSortMode" class="small font-weight-bold text-muted mb-1">
+                            <i class="fas fa-sort mr-1"></i> Urutan Baris di Excel
+                        </label>
+                        <select id="exportSortMode" class="form-control form-control-sm">
+                            <option value="table">Ikuti Urutan Tabel Aktif</option>
+                            <option value="tanggal_desc">Tanggal Terbaru → Terlama</option>
+                            <option value="tanggal_asc">Tanggal Terlama → Terbaru</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-success btn-sm font-weight-bold px-3" id="btnConfirmExportExcel">
+                        <i class="fas fa-download mr-1"></i> Download Excel (.xlsx)
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -3760,6 +3865,147 @@ $(document).ready(function() {
                 Swal.fire({ icon: 'error', title: 'Error', text: 'Koneksi server gagal: ' + xhr.statusText });
             }
         });
+    });
+
+    // ---------------------------------------------------------
+    // FITUR EXPORT EXCEL SERAH TERIMA PURCHASING
+    // ---------------------------------------------------------
+    var serverTodayStr = '<?= date('Y-m-d') ?>';
+    var serverMonthStartStr = '<?= date('Y-m-01') ?>';
+
+    $('#btnOpenExportModal').on('click', function() {
+        var activeTanggal = $('#filterTanggal').val() || '';
+        $('#exportDateFrom').val(activeTanggal);
+        $('#exportDateTo').val(activeTanggal);
+        $('#exportFilterType').val($('#filterType').val() || '');
+        $('#exportFilterStatus').val($('#filterStatus').val() || '');
+        $('#exportSearch').val(table.search() || '');
+        $('#exportSortMode').val('table');
+        $('#modalExportExcel').modal('show');
+    });
+
+    $(document).on('click', '.btn-export-date-preset', function() {
+        var preset = $(this).data('preset');
+        if (preset === 'today') {
+            $('#exportDateFrom').val(serverTodayStr);
+            $('#exportDateTo').val(serverTodayStr);
+        } else if (preset === 'month') {
+            $('#exportDateFrom').val(serverMonthStartStr);
+            $('#exportDateTo').val(serverTodayStr);
+        } else {
+            $('#exportDateFrom').val('');
+            $('#exportDateTo').val('');
+        }
+    });
+
+    $('#formExportExcel').on('submit', function(e) {
+        e.preventDefault();
+
+        var dateFrom = $('#exportDateFrom').val() || '';
+        var dateTo = $('#exportDateTo').val() || '';
+        if (dateFrom && dateTo && dateFrom > dateTo) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Rentang Tanggal Tidak Valid',
+                text: '"Dari Tanggal" tidak boleh lebih besar daripada "Sampai Tanggal".'
+            });
+            return;
+        }
+
+        var filterType = $('#exportFilterType').val() || '';
+        var filterStatus = $('#exportFilterStatus').val() || '';
+        var searchVal = $('#exportSearch').val() || '';
+        var sortMode = $('#exportSortMode').val() || 'table';
+
+        var orderCol = 'tanggal';
+        var orderDir = 'desc';
+        var currentOrder = table.order();
+        if (Array.isArray(currentOrder) && currentOrder.length > 0) {
+            var colIdx = currentOrder[0][0];
+            orderDir = currentOrder[0][1] || 'desc';
+            var aoCols = table.settings()[0] && table.settings()[0].aoColumns ? table.settings()[0].aoColumns : [];
+            if (aoCols[colIdx] && typeof aoCols[colIdx].data === 'string' && aoCols[colIdx].data) {
+                orderCol = aoCols[colIdx].data;
+            }
+        }
+
+        $('#modalExportExcel').modal('hide');
+        Swal.fire({
+            title: 'Menyiapkan File Excel',
+            html: 'Sedang memproses data Serah Terima Purchasing ke format <b>.xlsx</b>...<br><small class="text-muted">Mohon tunggu hingga proses unduhan selesai.</small>',
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            didOpen: function() {
+                Swal.showLoading();
+            }
+        });
+
+        var formData = new FormData();
+        formData.append('date_from', dateFrom);
+        formData.append('date_to', dateTo);
+        formData.append('filter_type', filterType);
+        formData.append('filter_status', filterStatus);
+        formData.append('search', searchVal);
+        formData.append('sort_mode', sortMode);
+        formData.append('order_col', orderCol);
+        formData.append('order_dir', orderDir);
+
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', 'export_purchasing_excel.php', true);
+        xhr.responseType = 'blob';
+
+        xhr.onload = function() {
+            Swal.close();
+            if (this.status === 200) {
+                var blob = this.response;
+                var contentDisposition = xhr.getResponseHeader('Content-Disposition');
+                var filename = 'Serah_Terima_Purchasing_' + new Date().getTime() + '.xlsx';
+
+                if (contentDisposition) {
+                    var match = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+                    if (match && match[1]) {
+                        filename = match[1].replace(/['"]/g, '').trim();
+                    }
+                }
+
+                var downloadUrl = window.URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = downloadUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(function() {
+                    window.URL.revokeObjectURL(downloadUrl);
+                    $(a).remove();
+                }, 200);
+
+                Swal.mixin({
+                    toast: true,
+                    position: 'top-end',
+                    showConfirmButton: false,
+                    timer: 3500,
+                    timerProgressBar: true
+                }).fire({
+                    icon: 'success',
+                    title: 'File Excel berhasil diunduh!'
+                });
+            } else {
+                var reader = new FileReader();
+                reader.onload = function() {
+                    var errMsg = reader.result || 'Gagal membuat file export Excel.';
+                    Swal.fire('Export Gagal', errMsg, 'error');
+                };
+                reader.readAsText(this.response);
+            }
+        };
+
+        xhr.onerror = function() {
+            Swal.close();
+            Swal.fire('Error', 'Terjadi kesalahan koneksi saat mengunduh file Excel.', 'error');
+        };
+
+        xhr.send(formData);
     });
 });
 </script>

@@ -47,7 +47,7 @@ function get_washing3_total($conn, $tanggal) {
 }
 
 function get_perblerange1_debit($conn, $tanggal) {
-    $sql = "SELECT SUM(jumlah_debit_m3) AS total_debit
+    $sql = "SELECT SUM(total_pemakaian_m3) AS total_debit
             FROM dbo.perblerange1_harian
             WHERE CAST(tanggal AS DATE) = ?";
     $stmt = sqlsrv_query($conn, $sql, [$tanggal]);

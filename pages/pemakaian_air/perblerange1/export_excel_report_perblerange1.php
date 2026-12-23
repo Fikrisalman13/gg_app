@@ -25,10 +25,8 @@ if ($stmt) {
 }
 
 $keys = [
-    'meter_awal_m3','meter_akhir_m3','total_pemakaian_m3',
-    'meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debit_m3',
-    'operasional_mc_pbr1_jam','pemakaian_rata_per_jam_m3',
-    'jumlah_debit_m3','operasional_mc_pbr1_debit_jam','pemakaian_rata_per_jam_debit_m3'
+    'meter_awal_m3','meter_akhir_m3','total_pemakaian_m3','operasional_mc_pbr1_jam','pemakaian_rata_per_jam_m3',
+    'meter_awal_debit_m3','meter_akhir_debit_m3','total_pemakaian_debit_m3','jumlah_debit_m3','operasional_mc_pbr1_debit_jam','pemakaian_rata_per_jam_debit_m3'
 ];
 $tot = array_fill_keys($keys, 0);
 foreach ($rows as $r) { foreach ($keys as $k) $tot[$k] += (float)($r[$k] ?? 0); }
@@ -65,17 +63,21 @@ header("Expires: 0");
   <thead>
     <tr><th class="head" colspan="13">METER PERBLE RANGE 1 - <?= htmlspecialchars($monthLabel) ?></th></tr>
     <tr>
-      <th class="sub">Tanggal</th>
+      <th class="sub" rowspan="2">Tanggal</th>
+      <th class="sub" colspan="5" style="background: #d4e3f5;">FORM 1 - METER PERBLE RANGE 1 (KOLOM KIRI)</th>
+      <th class="sub" colspan="7" style="background: #fce8d2;">FORM 2 - METER PERBLE RANGE 1 (KOLOM KANAN / DEBIT)</th>
+    </tr>
+    <tr>
       <th class="sub">Awal Meter</th>
       <th class="sub">Akhir Meter</th>
       <th class="sub">Total Meter</th>
+      <th class="sub">Operasional MC</th>
+      <th class="sub">Rata/Jam</th>
       <th class="sub">Awal Debit</th>
       <th class="sub">Akhir Debit</th>
       <th class="sub">Total Debit Meter</th>
-      <th class="sub">Operasional</th>
-      <th class="sub">Rata/Jam</th>
       <th class="sub">Jumlah Debit</th>
-      <th class="sub">Operasional Debit</th>
+      <th class="sub">Operasional MC</th>
       <th class="sub">Rata Debit/Jam</th>
       <th class="sub">KET MC</th>
     </tr>
@@ -89,11 +91,11 @@ header("Expires: 0");
         <td class="data"><?= htmlspecialchars($fmtNum($r['meter_awal_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['meter_akhir_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['total_pemakaian_m3'])) ?></td>
+        <td class="data"><?= htmlspecialchars($fmtNum($r['operasional_mc_pbr1_jam'])) ?></td>
+        <td class="data"><?= htmlspecialchars($fmtNum($r['pemakaian_rata_per_jam_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['meter_awal_debit_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['meter_akhir_debit_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['total_pemakaian_debit_m3'])) ?></td>
-        <td class="data"><?= htmlspecialchars($fmtNum($r['operasional_mc_pbr1_jam'])) ?></td>
-        <td class="data"><?= htmlspecialchars($fmtNum($r['pemakaian_rata_per_jam_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['jumlah_debit_m3'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['operasional_mc_pbr1_debit_jam'])) ?></td>
         <td class="data"><?= htmlspecialchars($fmtNum($r['pemakaian_rata_per_jam_debit_m3'])) ?></td>
